@@ -216,20 +216,23 @@ def normalize_tool_parameters_schema(schema: Any) -> Dict[str, Any]:
     return schema
 
 
-def _anthropic_image_to_openai_part(block: Dict[str, Any]) -> Dict[str, Any]:
-    """Convert an Anthropic image content block to an OpenAI image_url part."""
-    source = block.get("source") if isinstance(block.get("source"), dict) else {}
+def _anthropic_image_to_openai_part(block: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Convert supported Anthropic image sources to an OpenAI image_url part."""
+    source = block.get("source")
+    if not isinstance(source, dict):
+        return None
     source_type = source.get("type")
-    if source_type == "url" and source.get("url"):
+    if source_type == "url" and isinstance(source.get("url"), str) and source["url"]:
         url = source["url"]
-    else:
+    elif source_type in ("base64", None):
         media_type = source.get("media_type") or "image/png"
-        data = source.get("data") or ""
+        data = source.get("data")
+        if not isinstance(media_type, str) or not media_type.startswith("image/") or not isinstance(data, str) or not data:
+            return None
         url = f"data:{media_type};base64,{data}"
-    return {
-        "type": "image_url",
-        "image_url": {"url": url},
-    }
+    else:
+        return None
+    return {"type": "image_url", "image_url": {"url": url}}
 
 
 def _block_to_text_or_part(block: Any) -> Optional[Dict[str, Any]]:
@@ -237,18 +240,24 @@ def _block_to_text_or_part(block: Any) -> Optional[Dict[str, Any]]:
     if not isinstance(block, dict):
         return {"type": "text", "text": str(block)} if block is not None else None
     btype = block.get("type")
-    if btype == "text":
-        return {"type": "text", "text": block.get("text", "")}
-    if btype == "thinking":
-        return {"type": "text", "text": block.get("thinking", "")}
-    if btype == "image":
-        return _anthropic_image_to_openai_part(block)
-    if btype == "image_url":
-        return block
-    if btype == "tool_reference":
+    if btype in ("text", "thinking"):
+        text = block.get("text" if btype == "text" else "thinking", "")
+        if isinstance(text, str):
+            return {"type": "text", "text": text}
+    elif btype == "image":
+        image = _anthropic_image_to_openai_part(block)
+        if image is not None:
+            return image
+    elif btype == "image_url":
+        image = block.get("image_url")
+        if isinstance(image, dict) and isinstance(image.get("url"), str) and image["url"]:
+            return block
+    elif btype == "tool_reference":
         tool_name = block.get("tool_name") or block.get("name") or ""
         text = f"Loaded tool: {tool_name}" if tool_name else json.dumps(block, ensure_ascii=False)
         return {"type": "text", "text": text}
+    # Keep unsupported or malformed blocks as text instead of emitting an
+    # invalid content part that rejects the whole upstream request.
     return {"type": "text", "text": json.dumps(block, ensure_ascii=False)}
 
 
