@@ -28,7 +28,7 @@ from ..api_helpers import (
     supports_responses_api,
     systemone_upstream_path,
 )
-from .. import gemini_responses_bridge
+from .. import fusion, gemini_responses_bridge
 from ..auth import redact_auth_headers
 from ..cache import cache
 from ..counters import counters
@@ -1274,6 +1274,16 @@ def _load_model_catalog():
     return state.models["data"]
 
 
+def _with_fusion_model(models):
+    """Advertise the Copilot Fusion virtual model alongside the real catalog."""
+    if not state.list_copilot_fusion_model:
+        return models
+    entry = fusion.virtual_model_entry()
+    if any(isinstance(m, dict) and m.get("id") == entry["id"] for m in models):
+        return models
+    return list(models) + [entry]
+
+
 def _model_catalog_error(error):
     return jsonify({"error": {
         "message": str(error),
@@ -1289,7 +1299,7 @@ def list_models():
     try:
         return jsonify({
             "object": "list",
-            "data": [_public_model_data(model) for model in _load_model_catalog()],
+            "data": [_public_model_data(model) for model in _with_fusion_model(_load_model_catalog())],
             "has_more": False,
         })
     except Exception as e:
@@ -1301,7 +1311,7 @@ def list_models():
 def retrieve_model(model_id: str):
     """Return the same public metadata as the list for an exact model id."""
     try:
-        model = next((model for model in _load_model_catalog() if model.get("id") == model_id), None)
+        model = next((model for model in _with_fusion_model(_load_model_catalog()) if model.get("id") == model_id), None)
         if model is None:
             return jsonify({"error": {
                 "message": f"Model '{model_id}' not found.",
@@ -1490,6 +1500,20 @@ def embeddings():
         return jsonify({"error": str(exc)}), 500
 
 
+def _apply_fusion_routing(payload: Dict, user_id: str):
+    """Resolve the Copilot Fusion virtual model in place; return an error response on failure."""
+    try:
+        fusion.prepare_request(payload, user_id)
+    except fusion.FusionError as exc:
+        print(f"[Copilot Fusion] {exc}")
+        return jsonify({"error": {
+            "message": str(exc),
+            "type": "upstream_error",
+            "code": "copilot_fusion_unavailable",
+        }}), exc.status_code
+    return None
+
+
 def _invalid_request(message: str, code: str, param: str = None, status: int = 400):
     error = {"message": message, "type": "invalid_request_error", "code": code}
     if param:
@@ -1661,6 +1685,11 @@ def chat_completions():
             payload = dict(payload)
             payload["model"] = translated_model
 
+        fusion_error = _apply_fusion_routing(payload, user_id)
+        if fusion_error is not None:
+            return fusion_error
+        translated_model = payload["model"]
+
         if is_non_chat_model(translated_model):
             return _invalid_request(
                 f"Model '{original_model}' is not a chat model. Use its advertised endpoints.",
@@ -1707,6 +1736,12 @@ def chat_completions():
         headers["X-Initiator"] = "agent" if is_agent_call else "user"
 
         via_responses = _should_route_chat_completions_via_responses(translated_model)
+        if fusion.current_session() is not None and supports_responses_api(translated_model):
+            # The client did not choose this model, so do not rely on its
+            # /chat/completions endpoint: some Fusion picks advertise it but
+            # reject every request there, while /responses works for all of
+            # them.
+            via_responses = True
         if not via_responses and "reasoning_effort" in payload:
             payload["reasoning_effort"] = _model_reasoning_effort(translated_model, payload["reasoning_effort"])
 
@@ -2182,6 +2217,11 @@ def responses():
         if translated_model != original_model:
             payload = dict(payload)
             payload["model"] = translated_model
+
+        fusion_error = _apply_fusion_routing(payload, user_id)
+        if fusion_error is not None:
+            return fusion_error
+        translated_model = payload["model"]
 
         if pop_legacy_option(payload):
             return jsonify({"error": {

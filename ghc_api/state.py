@@ -94,6 +94,9 @@ class State:
         # limit, replacing trimmed images with a short text placeholder.
         # Lossy by design, so it is opt-in.
         self.auto_trim_excess_prompt_images: bool = False
+        # Requests naming "copilot-fusion" are always routed through Copilot
+        # Fusion Standard; this only controls whether /v1/models lists it.
+        self.list_copilot_fusion_model: bool = False
         # Days to keep requests/YYYY-MM-DD.jl; 0 keeps them forever.
         self.request_log_retention_days: int = 7
         self.disable_onedrive_access: bool = True

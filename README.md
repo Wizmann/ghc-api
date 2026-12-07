@@ -245,6 +245,32 @@ auto_trim_excess_prompt_images: false # If a request carries more images than th
                               # with HTTP 400 "too many images". Lossy; opt-in.
 ```
 
+### Copilot Fusion Standard
+
+Use the model name `copilot-fusion` (alias `copilot-fusion-standard`) on
+`/v1/chat/completions`, `/v1/responses`, or `/v1/messages` to route through
+[Copilot Fusion](https://docs.github.com/en/copilot/concepts/models/copilot-fusion)
+Standard. ghc-api asks Copilot's `/auto` router (`fusion: true`, tier `balance`)
+to pick a model for the conversation, replaces the model name with the pick, and
+sends the returned `Copilot-Session-Token` with a Fusion-aware
+`X-GitHub-Api-Version` on every upstream attempt. GitHub bills Fusion usage at a
+discount on paid plans (30% off through 2026-12-31); the response's
+`copilot_usage.total_nano_aiu` shows the discounted cost.
+
+- One session is kept per conversation (caller + first user message), so a
+  conversation stays on one model and keeps its prompt cache; new
+  conversations are routed for their own task. Sessions are renewed shortly
+  before `expires_at`.
+- The session token only works with the model Fusion picked. If `/auto` fails,
+  the request fails (`copilot_fusion_unavailable`) instead of silently running
+  at full price on another model.
+- Only Standard is supported. High and Max are client-side orchestrations
+  (cascade/critique) that `/auto` does not provide.
+- The model is not listed in `/v1/models` unless
+  `list_copilot_fusion_model: true` is set.
+- Model mappings apply first, so a mapping can send other model names to
+  `copilot-fusion`.
+
 ### Anthropic Messages → Responses wire profiles
 
 Responses backends do not all accept the same request dialect. Copilot's GPT

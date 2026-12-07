@@ -66,6 +66,7 @@ from ..translator import (
 )
 from ..utils import log_error_request, is_orphaned_tool_result_error, remove_orphaned_tool_results, extract_orphaned_tool_use_ids, log_tool_result_cleanup, log_connection_retry, get_client_ip, trim_excess_anthropic_images
 from ..state import state
+from .. import fusion
 from ..reasoning_carrier import strip_reasoning_carriers_from_messages_payload
 from ..web_search import has_web_search_tool, is_web_search_unsupported_error, apply_web_search_fallback
 
@@ -1023,6 +1024,17 @@ def anthropic_messages():
     if translated_model != original_model:
         print(f"[Anthropic API] Model name translated: {original_model} -> {translated_model}")
         anthropic_payload = {**anthropic_payload, "model": translated_model}
+
+    if fusion.is_fusion_model(translated_model):
+        anthropic_payload = dict(anthropic_payload)
+        try:
+            fusion.prepare_request(anthropic_payload, user_id)
+        except fusion.FusionError as exc:
+            print(f"[Copilot Fusion] {exc}")
+            return _anthropic_json_error(str(exc), exc.status_code)
+        translated_model = anthropic_payload["model"]
+    else:
+        fusion.set_current_session(None)
 
     if is_non_chat_model(translated_model):
         return _anthropic_json_error(

@@ -13,6 +13,7 @@ comment). Upstream exceptions are re-raised in the consumer so existing
 ``ReadTimeout`` / ``ConnectionError`` handling is unchanged.
 """
 
+import contextvars
 import queue
 import threading
 
@@ -67,7 +68,10 @@ class BackgroundResult:
                 counters.incr(f"bg.{label}.inflight", -1)
                 self._done.set()
 
-        threading.Thread(target=_runner, daemon=True).start()
+        # Run in a copy of the caller's context so request-scoped state (the
+        # Copilot Fusion session) reaches headers built on this thread.
+        context = contextvars.copy_context()
+        threading.Thread(target=context.run, args=(_runner,), daemon=True).start()
 
     @staticmethod
     def _close_result(result):

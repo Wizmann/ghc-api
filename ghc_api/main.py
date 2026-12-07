@@ -299,6 +299,8 @@ def main():
             state.auto_remove_encrypted_content_on_parse_error = bool(config['auto_remove_encrypted_content_on_parse_error'])
         if 'auto_trim_excess_prompt_images' in config:
             state.auto_trim_excess_prompt_images = bool(config['auto_trim_excess_prompt_images'])
+        if 'list_copilot_fusion_model' in config:
+            state.list_copilot_fusion_model = bool(config['list_copilot_fusion_model'])
         state.request_log_retention_days, retention_warnings = resolve_retention_days(config)
         for warning in retention_warnings:
             _print_banner(f"DEPRECATED: {warning}")

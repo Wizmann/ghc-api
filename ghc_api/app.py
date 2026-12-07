@@ -5,6 +5,7 @@ Flask application factory and initialization
 from flask import Flask, Request, g, jsonify, request
 
 from .auth import ANONYMOUS_USER_ID, require_auth
+from .fusion import set_current_session as set_fusion_session
 from .json_guard import MAX_JSON_NESTING_DEPTH, exceeds_max_nesting
 from .routes.agent import agent_bp
 from .routes.anthropic import anthropic_bp
@@ -83,6 +84,11 @@ def create_app() -> Flask:
     """Create and configure the Flask application"""
     app = Flask(__name__)
     app.request_class = _APIRequest
+
+    @app.before_request
+    def _reset_fusion_session():
+        """Clear the Copilot Fusion binding a reused worker thread may hold."""
+        set_fusion_session(None)
 
     @app.before_request
     def _auth_gate():

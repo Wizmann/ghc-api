@@ -196,6 +196,13 @@ auto_remove_encrypted_content_on_parse_error: false
 # Lossy by design, so it is disabled by default.
 auto_trim_excess_prompt_images: false
 
+# Copilot Fusion Standard: requests for the model "copilot-fusion" ask Copilot's
+# /auto router to pick a model for the conversation and send it with the Fusion
+# session token, which GitHub bills at a discount on paid plans (30% off through
+# 2026-12-31). Routing always works; set this to true to also list
+# "copilot-fusion" in /v1/models for clients that only offer listed models.
+list_copilot_fusion_model: false
+
 # Every finished request is appended, untruncated, to requests/YYYY-MM-DD.jl in the
 # ghc-api config folder. The dashboard reads request and response bodies from these
 # files. Daily files older than this many days are moved to requests/.trash/ and

@@ -143,7 +143,10 @@ def get_copilot_headers(enable_vision: bool = False) -> Dict[str, str]:
     }
     if enable_vision:
         headers["Copilot-Vision-Request"] = "true"
-    return headers
+    # A request for the Copilot Fusion virtual model carries its session on
+    # every upstream attempt, including retries that rebuild headers.
+    from .fusion import apply_session_headers
+    return apply_session_headers(headers)
 
 
 def refresh_copilot_token(force: bool = False) -> None:
